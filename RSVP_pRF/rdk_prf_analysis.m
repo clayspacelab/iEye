@@ -52,7 +52,10 @@ ii_params.plot_epoch = [1 2];  % what epochs do we plot for preprocessing? (afte
 % ii_params.calibrate_limits = [2.5]; % when amount of adj exceeds this, don't actually calibrate (trial-wise); ignore trial for polynomial fitting (run)
 %ii_params.ppd = rsvp_params.ppd; %31.8578; % for scanner, 1280 x 1024 - convert pix to DVA
 %ii_params.sacc_duration_thresh = 0.01;
-ii_params.sacc_amplitude_thresh = 1.25;
+ii_params.sacc_amplitude_thresh = 0.75;
+
+%pass to rsvp_prf_collectTrials to change fixation window for scoring
+%excl_criteria.fix_window = 0.75; 
 
 
 % create empty cell array of all our trial data for combination later on

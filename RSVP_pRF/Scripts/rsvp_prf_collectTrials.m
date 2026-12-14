@@ -18,6 +18,9 @@ function [ii_trial,ii_cfg] = rsvp_prf_collectTrials(ii_data,ii_cfg,ii_sacc,fix_e
 %                  - fix_thresh [2.5]: deg; flag the trial (code 13) if any
 %                    fixation during fix_epoch was farther than this from
 %                    (0,0)
+%                  - fix_window [0.75]: deg; radius of the circular window
+%                    around (0,0) used for pct_out_fix (not an exclusion
+%                    criterion, just a measure of data quality)
 %   save_chans:    channels to save for each trial (default: the channels
 %                  saccades were extracted from (from ii_sacc), plus Pupil,
 %                  XDAT and Velocity)
@@ -31,10 +34,43 @@ function [ii_trial,ii_cfg] = rsvp_prf_collectTrials(ii_data,ii_cfg,ii_sacc,fix_e
 %               11 = drift correction larger than drift_thresh
 %               13 = fixation during fix_epoch farther than fix_thresh
 %                    from (0,0)
+%   n_sacc:     n_trials x 1 number of saccades in each trial that start
+%               during fix_epoch (only saccades that passed the
+%               ii_findsaccades thresholds)
+%   The fixation metrics below (pct_out_fix, sacc_s) are computed over
+%   usable data only: samples during fix_epoch where X and Y are not NaN
+%   (i.e. not removed by blink correction or censoring). Missing data are
+%   reported separately (pct_missing, fix_time_valid), so trials or runs
+%   with too little usable data can be excluded downstream. Note that
+%   missing data may not be missing at random (e.g. saccades during
+%   blinks, or tracking loss when gaze moves far from fixation), so these
+%   metrics may underestimate fixation problems in trials with a lot of
+%   missing data.
+%
+%   pct_missing: n_trials x 1 proportion (0-1, not %) of the trial's
+%               samples during fix_epoch that are missing (NaN in X or Y)
+%   fix_time_valid: n_trials x 1 usable time during fix_epoch (s)
+%   pct_out_fix: n_trials x 1 proportion (0-1, not %) of the trial's
+%               usable samples during fix_epoch farther than fix_window
+%               from (0,0), computed from X and Y after drift correction.
+%               NaN if the trial has no usable data.
+%   sacc_s:     n_trials x 1 saccades per second of usable data:
+%               n_sacc / fix_time_valid. NaN if the trial has no usable
+%               data. (Saccades right next to a gap may go undetected, so
+%               this can slightly underestimate the rate.)
+%   run:        run-level metrics:
+%               - n_sacc: total saccades during fix_epoch (sum of n_sacc)
+%               - sacc_s: n_sacc / total usable time during fix_epoch
+%                 (saccades/s)
+%               - pct_missing: proportion (0-1) of the run's samples during
+%                 fix_epoch that are missing (NaN in X or Y) after all
+%                 preprocessing (same samples as the trial-level
+%                 pct_missing)
 %   trialinfo:  copy of ii_cfg.trialinfo, if present
 %   params:     fix_epoch, excl_criteria and save_chans used
 %   edf_file, tr_excl, sweep_dir: run-level info used by
-%               rsvp_prf_plotQC_exclusions
+%               rsvp_prf_plotQC_exclusions (sweep_dir only if
+%               ii_cfg.task_timing is present)
 %
 % ii_cfg is returned unchanged.
 %
@@ -50,6 +86,7 @@ end
 
 excl_default.drift_thresh = 2.5; % deg
 excl_default.fix_thresh   = 2.5; % deg
+excl_default.fix_window   = 0.75; % deg
 if nargin < 5 || isempty(excl_criteria)
     excl_criteria = struct();
 end
@@ -94,6 +131,10 @@ if has_drift
     ii_trial.drift_amt = ii_cfg.drift.amt;
 end
 
+ii_trial.n_sacc = zeros(n_trials,1);
+ii_trial.pct_missing = nan(n_trials,1);
+ii_trial.fix_time_valid = zeros(n_trials,1);
+ii_trial.pct_out_fix = nan(n_trials,1);
 ii_trial.excl_trial = cell(n_trials, 1);
 
 if isfield(ii_cfg, 'trialinfo')
@@ -111,6 +152,12 @@ for cc = 1:numel(fix_chans)
 end
 fix_dist = sqrt(fix_dist);
 in_fix_epoch = ismember(ii_data.XDAT, fix_epoch);
+% usable samples (not removed by blink correction or censoring)
+is_valid = ~isnan(ii_data.X) & ~isnan(ii_data.Y);
+
+%corresponds to "lenient" of scoreMGS...but again, just looking at data
+%quality
+which_sacc = ismember(ii_sacc.epoch_start,fix_epoch);
 
 for tt = 1:n_trials
     in_trial = ii_cfg.trialvec == tt;
@@ -118,6 +165,23 @@ for tt = 1:n_trials
     % each trial's data from each channel
     for cc = 1:numel(save_chans)
         ii_trial.(save_chans{cc}){tt} = ii_data.(save_chans{cc})(in_trial);
+    end
+
+    %count saccades per/trial in fixation window (that meet the global
+    %saccade threshold set in ii_params)
+    ii_trial.n_sacc(tt) = sum(which_sacc & ii_sacc.trial_start==tt);
+
+    %missing and usable data during the fixation epoch
+    trial_fix = in_trial & in_fix_epoch;
+    valid_fix = trial_fix & is_valid;
+    ii_trial.pct_missing(tt) = 1 - sum(valid_fix)/sum(trial_fix);
+    ii_trial.fix_time_valid(tt) = sum(valid_fix)/ii_cfg.hz;
+
+    %to account for smooth eye movements and other issues, also compute
+    %proportion of usable data outside a specified (circular) window
+    if any(valid_fix)
+        xy_r_trial = sqrt(ii_data.X(valid_fix).^2 + ii_data.Y(valid_fix).^2);
+        ii_trial.pct_out_fix(tt) = mean(xy_r_trial > excl_criteria.fix_window);
     end
 
     % 11: drift correction too big
@@ -131,6 +195,21 @@ for tt = 1:n_trials
     end
 end
 
+%saccade rate per second of usable data (0/0 = NaN for trials with no
+%usable data)
+ii_trial.sacc_s = ii_trial.n_sacc ./ ii_trial.fix_time_valid;
+ii_trial.sacc_s(ii_trial.fix_time_valid == 0) = NaN;
+
+%run-level metrics (computed over all data, not averaged over trials)
+ii_trial.run = struct();
+ii_trial.run.n_sacc = sum(ii_trial.n_sacc);
+ii_trial.run.sacc_s = ii_trial.run.n_sacc / sum(ii_trial.fix_time_valid);
+run_fix = in_fix_epoch & ii_cfg.trialvec > 0;
+xy_r = sqrt(ii_data.X(run_fix & is_valid).^2 + ii_data.Y(run_fix & is_valid).^2);
+ii_trial.run.pct_out_fix = mean(xy_r > excl_criteria.fix_window);
+%proportion of missing samples during fix_epoch in the run (after all
+%preprocessing; same samples as the trial-level pct_missing)
+ii_trial.run.pct_missing = 1 - sum(run_fix & is_valid)/sum(run_fix);
 
 %% run-level info (for rsvp_prf_plotQC_exclusions)
 ii_trial.edf_file = ii_cfg.edf_file;

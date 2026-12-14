@@ -1,11 +1,14 @@
-function [fh] = rsvp_prf_plotQC_exclusions(ii_trial,ii_cfg)
+function [fh] = rsvp_prf_plotQC_exclusions(ii_trial,ii_cfg,out_dir)
 %RSVP_PRF_PLOTQC_EXCLUSIONS Plot which TRs are flagged for saccades
 %
 %   fh = rsvp_prf_plotQC_exclusions(ii_trial,ii_cfg)
+%   fh = rsvp_prf_plotQC_exclusions(ii_trial,ii_cfg,out_dir)
 %
 %   Plots ii_trial{run}.tr_excl, made by rsvp_prf_proc: a TR is flagged
 %   (red) if a saccade started in it. Trial-level exclusion codes
-%   (ii_trial{run}.excl_trial) are not plotted. Saves, next to the EDFs:
+%   (ii_trial{run}.excl_trial) are not plotted. Saves, next to the EDFs
+%   (or in out_dir, if given; created if it doesn't exist; file names are
+%   the same either way):
 %   - <run>_TR_matrix.png: TR x sweep matrix for each run
 %   - <folder>_BarHoriz_matrix.png: horizontal sweeps from all runs, aligned
 %     by bar location (left to right), with the number of included and
@@ -22,8 +25,18 @@ function [fh] = rsvp_prf_plotQC_exclusions(ii_trial,ii_cfg)
 
 
 
+% output directory (default: the EDF folder; all runs are assumed to be in
+% the same folder, so the first run's is used)
+if nargin < 3, out_dir = ''; end
+out_dir = char(out_dir);
+if isempty(out_dir)
+    out_dir = fileparts(ii_trial{1}(1).edf_file);
+elseif ~isfolder(out_dir)
+    mkdir(out_dir);
+end
+
 % Get params
-n_bars = ii_cfg.rsvp_prf_params.n_bars;
+n_bars =ii_cfg.rsvp_prf_params.n_bars;
 tr_per_bar = ii_cfg.rsvp_prf_params.tr_per_bar;
 tr_per_sweep = n_bars * tr_per_bar;
 
@@ -100,8 +113,8 @@ for ii = 1:size(ii_trial,1)
     xlabel('TR', 'FontSize',16);
 
     %file_loc = find(ii_cfg.edf_file == '/');
-    [run_path, run_name] = fileparts(ii_trial{ii}(1).edf_file);
-    saveas(fh, fullfile(run_path, [run_name '_TR_matrix.png']));
+    [~, run_name] = fileparts(ii_trial{ii}(1).edf_file);
+    saveas(fh, fullfile(out_dir, [run_name '_TR_matrix.png']));
     clear excl_matrix;
 
 end
@@ -278,7 +291,7 @@ end
 
 
 %file_loc = find(ii_cfg.edf_file == '/');
-saveas(fh, session_fig_name(ii_trial, 'BarHoriz_matrix.png'));
+saveas(fh, session_fig_name(ii_trial, 'BarHoriz_matrix.png', out_dir));
 
 clear incl_sum excl_sum sum_idc these_boxes;
 
@@ -429,7 +442,7 @@ if extra_px > 0
     ax_sub.Position = pos_sub + [0 extra_px 0 0];
 end
 
-saveas(fh_sub, session_fig_name(ii_trial, 'BarVert_matrix.png'));
+saveas(fh_sub, session_fig_name(ii_trial, 'BarVert_matrix.png', out_dir));
 
 
 
@@ -458,13 +471,12 @@ end
 end
 
 
-function fn = session_fig_name(ii_trial, suffix)
-% File name for a figure combining all runs: saved in the first run's
-% folder and named after that folder (e.g. Subjects/AY_RF1_behav/
-% AY_RF1_behav_BarHoriz_matrix.png)
+function fn = session_fig_name(ii_trial, suffix, out_dir)
+% File name for a figure combining all runs: saved in out_dir and named
+% after the first run's EDF folder (e.g. AY_RF1_behav_BarHoriz_matrix.png)
 run_path = fileparts(ii_trial{1}(1).edf_file);
 [~, folder_name] = fileparts(run_path);
-fn = fullfile(run_path, [folder_name '_' suffix]);
+fn = fullfile(out_dir, [folder_name '_' suffix]);
 end
 
 

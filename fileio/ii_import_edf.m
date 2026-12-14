@@ -163,6 +163,7 @@ if use_edf_rate
 else
     assert(edf_hz==schan, "Sampling rate of edf file (%d Hz) does not match sampling rate of .ifg file (%d Hz).", edf_hz, schan);
 end
+assert(ismember(schan,[500 1000]), "Sampling rate %d Hz is not supported; only 500 or 1000 Hz are supported. Please fix me.", schan);
 
 % Added from Nathan *(fixes temporal order of events)
 [samp_n, sort_I] = sort(samp_n);

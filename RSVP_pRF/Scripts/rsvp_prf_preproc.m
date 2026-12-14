@@ -66,9 +66,17 @@ end
 
 
 % import data
-[ii_data,ii_cfg] = ii_import_edf(edf_fn,cfg_fn,[edf_fn(1:end-4) '_iEye.mat']); %rsvp_prf_import_edf(edf_fn,cfg_fn,[edf_fn(1:end-4) '_iEye.mat']);
+[ii_data,ii_cfg] = ii_import_edf(edf_fn,cfg_fn,[edf_fn(1:end-4) '_iEye.mat'],'use_edf_rate'); %rsvp_prf_import_edf(edf_fn,cfg_fn,[edf_fn(1:end-4) '_iEye.mat']);
 
 %imported_plot = plot_data(ii_data,{'X','Y'})
+
+if isfield(rsvp_params,'task') && strcmp(rsvp_params.task,'rsvp')
+    %RSVP task has a bug in some runs where the last trial's sweep (XDAT 2)
+    %continues through the end of the run, so we need to fix that. Done
+    %BEFORE ii_trim, so that the samples relabeled 0 (the blank period)
+    %are trimmed, like the data after the end code in a run without the bug
+    [ii_data,ii_cfg] = rsvp_fix_last_xdat(ii_data,ii_cfg,rsvp_params,ii_params.epoch_chan);
+end
 
 % truncate data to relevant XDATs
 [ii_data,ii_cfg] = ii_trim(ii_data,ii_cfg,ii_params.valid_epochs,ii_params.epoch_chan);
@@ -76,6 +84,7 @@ end
 if isfield(rsvp_params,'task') && strcmp(rsvp_params.task,'rdk')
     %we need to change the XDATs to make this processable: RDK labels each
     %sweep by number, relabel to 1 (first bar position) and 2 (rest of sweep)
+    %(must be AFTER ii_trim)
     [ii_data,ii_cfg] = rdk_relabel_xdat(ii_data,ii_cfg,rsvp_params,ii_params.epoch_chan);
 end
 
